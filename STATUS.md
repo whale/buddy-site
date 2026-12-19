@@ -1,5 +1,18 @@
 # buddy-site — Status
 
+## Next
+
+Updated 2026-12-19. Nothing here is blocked on code; all of it needs Whale (details in "Open" below).
+
+1. Live end-to-end signup test through Ghost with a real address (Open item 1).
+2. Whale's words for the line under the signup form (Open item 2).
+3. Whale's copy pass on the feature rows and slides (Open item 3).
+4. Kuma / WIMP pivot, planned in `KUMA-WIMP-PLAN.md`, not started (Open item 4).
+
+## Log
+
+- 2026-12-19: Merged two waiting dependency updates, PR #44 (`@vercel/blob` 2.8.2 to 2.9.0, which stores the sign-up list) and PR #46 (`cross-spawn` 7.0.6 to 7.1.2, a build-time helper). Both deployed; buddy.whale.fyi returned 200 after both. Nothing visible changed.
+
 Updated: 2026-09-07. Latest commit: see git. Tree clean, no open PRs.
 Live: https://buddy.whale.fyi (Vercel, deploys on merge to `main`).
 
