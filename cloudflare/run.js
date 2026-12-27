@@ -18,6 +18,7 @@ export const run = (handler) => async ({ request }) => {
     },
     end: () => {}
   };
-  await handler({ method: request.method, body: await request.text() }, res);
+  const { host } = new URL(request.url);
+  await handler({ method: request.method, headers: { host }, body: await request.text() }, res);
   return new Response(body, { status, headers });
 };

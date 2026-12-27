@@ -12,6 +12,7 @@ let calls, pretend, kept;
 beforeEach(() => {
   calls = [];
   kept = new Map();
+  pretend = (url) => { throw new Error('nothing pretends to be ' + url); };
   globalThis.caches = { default: { match: async (key) => kept.get(key)?.clone(), put: async (key, res) => void kept.set(key, res) } };
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url, ...init, headers: new Headers(init.headers) });
@@ -19,9 +20,9 @@ beforeEach(() => {
   };
   console.error = () => {};
 });
-const ask = async (fn, path, init) => {
+const ask = async (fn, path, init, site = 'https://buddy.whale.fyi') => {
   const waiting = [];
-  const res = await fn({ request: new Request('https://buddy.example' + path, init), waitUntil: (p) => waiting.push(p) });
+  const res = await fn({ request: new Request(site + path, init), waitUntil: (p) => waiting.push(p) });
   await Promise.all(waiting);
   return res;
 };
@@ -75,4 +76,16 @@ test('a sign-up that can’t work says why', async () => {
   assert.equal(calls.length, 0, 'none of those reach Ghost');
   const get = await ask(signup, '/api/signup');
   assert.deepEqual([get.status, get.headers.get('allow')], [405, 'POST']);
+});
+
+test('away from the site’s own addresses nothing reaches Ghost', async () => {
+  pretend = () => new Response('token');
+  const init = { method: 'POST', body: JSON.stringify({ email: 'someone@example.com' }) };
+  for (const site of ['http://localhost:8788', 'http://127.0.0.1:8788', 'https://try-it.buddy-site.pages.dev', 'https://buddy-site-git-try-it.vercel.app', 'https://buddy.whale.fyi.example.com', 'https://buddy.whale.fyi:8788']) {
+    assert.equal((await ask(signup, '/api/signup', init, site)).status, 503, site);
+  }
+  assert.equal(calls.length, 0);
+  for (const site of ['https://buddy.whale.fyi', 'https://buddy-site-three.vercel.app', 'https://buddy-site.pages.dev', 'https://0a1b2c3d.buddy-site.pages.dev']) {
+    assert.equal((await ask(signup, '/api/signup', init, site)).status, 200, site);
+  }
 });

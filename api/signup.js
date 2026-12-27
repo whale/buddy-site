@@ -15,11 +15,20 @@ const BUDDY_NEWSLETTER_ID = '6a9b7545457a8d000154d85b';
 // Ghost turns away calls that don't say who they are (406). Vercel says it by itself, Cloudflare doesn't.
 const WHO = { 'User-Agent': 'buddy-site' };
 
+// Only the site's own addresses may sign someone up. The mail goes to real people, so a copy of
+// this code on someone's machine or on a preview stops here. A new address goes on this list;
+// until it does, the publish job's check of /api/signup fails there.
+const OURS = /^(buddy\.whale\.fyi|buddy-site-three\.vercel\.app|([0-9a-f]+\.)?buddy-site\.pages\.dev)$/;
+
 // Must start with a letter or digit, so a stored address can never be read as a
 // spreadsheet formula if this list is ever exported.
 const EMAIL = /^[a-z0-9][^@\s]*@[a-z0-9][^@\s]*\.[a-z]{2,}$/i;
 
 export default async function handler(req, res) {
+  if (!OURS.test(req.headers.host)) {
+    return res.status(503).json({ ok: false, error: 'Signing up only works on buddy.whale.fyi.' });
+  }
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ ok: false, error: 'Use POST.' });
