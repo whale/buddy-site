@@ -12,6 +12,9 @@
 const SITE = 'https://www.whale.fyi';
 const BUDDY_NEWSLETTER_ID = '6a9b7545457a8d000154d85b';
 
+// Ghost turns away calls that don't say who they are (406). Vercel says it by itself, Cloudflare doesn't.
+const WHO = { 'User-Agent': 'buddy-site' };
+
 // Must start with a letter or digit, so a stored address can never be read as a
 // spreadsheet formula if this list is ever exported.
 const EMAIL = /^[a-z0-9][^@\s]*@[a-z0-9][^@\s]*\.[a-z]{2,}$/i;
@@ -37,13 +40,13 @@ export default async function handler(req, res) {
   try {
     // Ghost wants a short-lived token with the signup, to make the endpoint
     // costly to abuse. Fetch one per request; they are not reusable for long.
-    const tokenRes = await fetch(`${SITE}/members/api/integrity-token/`);
+    const tokenRes = await fetch(`${SITE}/members/api/integrity-token/`, { headers: WHO });
     if (!tokenRes.ok) throw new Error(`integrity-token ${tokenRes.status}`);
     const integrityToken = (await tokenRes.text()).trim();
 
     const r = await fetch(`${SITE}/members/api/send-magic-link/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...WHO, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email,
         emailType: 'signup',
