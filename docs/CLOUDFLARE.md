@@ -3,9 +3,10 @@
 **How it runs.** Cloudflare Pages, project `buddy-site`. `cloudflare/build.sh` puts the page in `dist/`. `functions/api/` runs the same
 `api/mac.js` and `api/signup.js` that Vercel runs. It needs no key and no storage.
 
-**Publishing.** A merge to `main` runs `.github/workflows/publish.yml`. GitHub vouches for the run and the gate in `whale/after-hours-pilot`
-publishes it. The run then looks at the real address like a stranger would, and puts the earlier version back if something is wrong. Until
-the gate lists this project it only builds, and says so.
+**Publishing.** A merge to `main` runs `.github/workflows/publish.yml`. No key is kept here: GitHub vouches for the run, and a gate publishes it.
+Until this project may publish, the run only builds, and says so. After publishing it looks at the real address like a stranger would, and puts
+the earlier version back if something is wrong. Only the newest version of `main` is published. If a run failed, start "Publish" by hand on
+`main`; repeating the old run is refused.
 
 **Previews.** Every pull request gets its own link (`.github/workflows/preview.yml`). It's public, and it's the page only: the Mac link and
 signing up don't work there.
@@ -29,7 +30,7 @@ That can happen any time before the Vercel project goes: the list stays readable
 
 ## The switch
 
-1. Merge. Vercel publishes it too, as always. The gate publishes to `buddy-site.pages.dev`, and the run checks it.
+1. Merge. Vercel publishes it too, as always. The run publishes to `buddy-site.pages.dev` and checks it.
 2. Look at `buddy-site.pages.dev` on an iPhone, in Safari. The page is the same file, but only Chromium was checked.
 3. Add `buddy.whale.fyi` to the Pages project and change its DNS record. This is the only live step. Then add its line to `CHECKS`.
 4. Someone signs up with a real address and gets the mail. No check can do that part.

@@ -1,7 +1,6 @@
 # Publishes the real site after a merge to main, looks at it like a stranger would, and puts
-# the earlier version back if something is wrong. No key: GitHub vouches for this run, and the
-# gate (gate/README.md in whale/after-hours-pilot) publishes it. Until the gate has this
-# project on its list of real sites, this only builds, and says so.
+# the earlier version back if something is wrong. No key: GitHub vouches for this run, and a
+# gate publishes it. Until this project is on its list, this only builds, and says so.
 #
 # In another project: .github/workflows/publish.yml, exactly that name. Change only the lines
 # marked "this project". A site with a program keeps functions/ (or _worker.js in the folder
@@ -66,6 +65,7 @@ jobs:
       - name: Publish, check the real site, go back if it's wrong
         env:
           BACK_TO: ${{ inputs.back_to }}
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_ACCOUNT_ID: 24387103e95fc7d07b19f659c2ac3981
           CLOUDFLARE_API_BASE_URL: https://whale-previews.pages.dev
           WRANGLER_SEND_METRICS: "false"
@@ -135,6 +135,14 @@ jobs:
             put_back "$BACK_TO" || stop "Nothing changed: Cloudflare didn't go back to $BACK_TO."
             looks_right "$site" 24 || stop "NOT RIGHT: went back to $BACK_TO, but $wrong. Look at $site now. Before this it was $before."
             say "$site is back on $BACK_TO. Before this it was $before."
+            exit 0
+          fi
+
+          # A run that was overtaken by another merge, or an old one, holds old code.
+          newest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" || stop "Nothing was published: GitHub doesn't say what main's newest version is."
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            say "Nothing was published, on purpose: this run is from ${GITHUB_SHA::12}, and main is at ${newest::12} by now. That one has its own run. If it didn't work, run this workflow by hand on main."
+            echo "::notice title=Publish::Not published: main has a newer version, with its own run."
             exit 0
           fi
 
