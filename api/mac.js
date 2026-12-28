@@ -10,13 +10,26 @@
 
 const REPO = 'whale/buddy';
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
+const WHO = { 'User-Agent': 'buddy-site' };
+
+// The second way to find it, for when GitHub's API says no. That limit counts per address, and
+// a host's address is shared with strangers. The releases page has no such limit: it forwards to
+// the current version, and the filename follows from that. Only used if the file really exists.
+async function fromReleasesPage() {
+  const page = await fetch(RELEASES_PAGE, { headers: WHO, redirect: 'manual' });
+  const version = /\/tag\/v([\d.]+)$/.exec(page.headers.get('location') || '')?.[1];
+  if (!version) return null;
+  const dmg = `https://github.com/${REPO}/releases/download/v${version}/Buddy_${version}_universal.dmg`;
+  const file = await fetch(dmg, { method: 'HEAD', headers: WHO, redirect: 'manual' });
+  return file.status === 302 ? dmg : null;
+}
 
 export default async function handler(_req, res) {
   let target = RELEASES_PAGE;
 
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'buddy-site' }
+      headers: { ...WHO, Accept: 'application/vnd.github+json' }
     });
 
     if (r.ok) {
@@ -26,6 +39,7 @@ export default async function handler(_req, res) {
       else console.error('mac: no .dmg asset on', release.tag_name);
     } else {
       console.error('mac: GitHub returned', r.status);
+      target = (await fromReleasesPage()) || RELEASES_PAGE;
     }
   } catch (err) {
     // Never a dead end. If the lookup fails the visitor still lands on the

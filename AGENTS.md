@@ -9,6 +9,7 @@ Marketing landing page for Buddy (pivoting to **Kuma**, a WIMP release).
 | Live | <https://buddy.whale.fyi> (moving to `kuma.wimpdecaf.com`) |
 | Code | github.com/whale/buddy-site |
 | Hosting | Vercel project `buddy-site`; push to `main` deploys |
+| Moving to Cloudflare | Ready, not switched: `docs/CLOUDFLARE.md` |
 | Database | none (signups go to Ghost at whale.fyi, newsletter id in `api/signup.js`) |
 | Email | Ghost (whale.fyi) sends the signup confirmation |
 | Domain | buddy.whale.fyi — DNS at Cloudflare |

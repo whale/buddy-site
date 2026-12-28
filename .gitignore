@@ -6,3 +6,7 @@
 .vercel/
 .env*.local
 node_modules/
+
+# Cloudflare
+dist/
+.wrangler/

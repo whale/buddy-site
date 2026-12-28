@@ -1,0 +1,7 @@
+{
+  // Cloudflare Pages. How it runs: docs/CLOUDFLARE.md
+  "name": "buddy-site",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false
+}

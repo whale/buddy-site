@@ -1,0 +1,173 @@
+# Publishes the real site after a merge to main, looks at it like a stranger would, and puts
+# the earlier version back if something is wrong. No key: GitHub vouches for this run, and a
+# gate publishes it. Until this project is on its list, this only builds, and says so.
+#
+# In another project: .github/workflows/publish.yml, exactly that name. Change only the lines
+# marked "this project". A site with a program keeps functions/ (or _worker.js in the folder
+# below) and a wrangler.jsonc with pages_build_output_dir and compatibility_date.
+name: Publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      back_to:
+        description: "To undo a publish: the ID of the version to go back to (each publish names it). Empty publishes main."
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  OUT: dist # this project: the folder cloudflare/build.sh makes
+  # this project: what a stranger must see. One line each: a path, or a whole address once it has
+  # moved here; the answer's number; words that must be in the answer or its headers, if any.
+  # Every locked part belongs here, with the answer a stranger gets.
+  # Once buddy.whale.fyi points here, add: https://buddy.whale.fyi/ 200 <title>Buddy
+  CHECKS: |
+    / 200 <title>Buddy
+    /index.html 308
+    /?welcome=1 200 Download for Mac
+    /assets/og.png 200 image/png
+    /assets/fonts/Geist-Variable.woff2 200 immutable
+    /api/mac 302 github.com/whale/buddy/releases/
+    /api/signup 405 Use POST.
+    /api/signups 404
+    /STATUS.md 404
+    /there-is-no-such-page 404
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0 # this project
+
+      - name: Build
+        if: ${{ !inputs.back_to }}
+        run: | # this project
+          node --test cloudflare/functions.test.mjs
+          ./cloudflare/build.sh
+
+      - name: Publish, check the real site, go back if it's wrong
+        env:
+          BACK_TO: ${{ inputs.back_to }}
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: 24387103e95fc7d07b19f659c2ac3981
+          CLOUDFLARE_API_BASE_URL: https://whale-previews.pages.dev
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          set -euo pipefail
+          project="${GITHUB_REPOSITORY#*/}"; project="${project,,}"
+          home="$CLOUDFLARE_API_BASE_URL/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project"
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          stop() { say "$1"; echo "::error title=Publish::$1"; exit 1; }
+          # GitHub's signed ID for this run. It lasts minutes, so every question gets a new one.
+          new_id() { curl -fsS --retry 3 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=whale-sites" | jq -er .value; }
+          ask() { curl -sS --max-time 60 --retry 3 -H "Authorization: Bearer $(new_id)" "${@:2}" "$home$1"; }
+          live() { ask "" | jq -r '.result.canonical_deployment.id // ""'; }
+
+          # Does the site at $1 give a stranger what CHECKS says? Tries $2 times, and wants three
+          # good looks in a row, because a new version takes a moment to be everywhere.
+          looks_right() {
+            local good=0 try at code words got
+            for ((try = 0; try < $2; try++)); do
+              wrong=""
+              while read -r at code words; do
+                [ -n "$at" ] || continue
+                [[ "$at" == https://* ]] || at="$1$at"
+                got="$(curl -sS -i --max-time 20 -o "$RUNNER_TEMP/page" -w '%{http_code}' "$at" 2> /dev/null)" || got="nothing"
+                if [ "$got" != "$code" ]; then wrong="$at answers $got, not $code"
+                elif [ -n "$words" ] && ! grep -qF -- "$words" "$RUNNER_TEMP/page"; then wrong="$at doesn't have “$words” in it"; fi
+                [ -z "$wrong" ] || break
+              done <<< "$CHECKS"
+              if [ -n "$wrong" ]; then good=0; else good=$((good + 1)); fi
+              [ "$good" -lt 3 ] || return 0
+              sleep 5
+            done
+            return 1
+          }
+          # Puts version $1 back. Cloudflare may refuse, so its answer counts.
+          put_back() { ask "/deployments/$1/rollback" -X POST | jq -e .success > /dev/null; }
+          # Publishes folder $1 and waits until Cloudflare says something other than $2 is live.
+          # Its tool can fail after the switch as well as before it, so Cloudflare is asked either way.
+          publish() {
+            local id try tries=12; id="$(new_id)"; echo "::add-mask::$id"
+            CLOUDFLARE_API_TOKEN="$id" npx --yes wrangler@4.177.0 pages deploy "$1" --project-name "$project" --branch main || tries=1
+            for ((try = 0; try < tries; try++)); do
+              now="$(live)"
+              if [ -n "$now" ] && [ "$now" != "$2" ]; then return 0; fi
+              sleep 5
+            done
+            return 1
+          }
+
+          first="$(ask "")" || stop "Not published: the gate doesn't answer."
+          if ! jq -e .success <<< "$first" > /dev/null 2>&1; then
+            why="$(jq -r '.errors[0].message' <<< "$first" 2> /dev/null || echo "the gate gave no clear answer.")"
+            # The second one is what the gate said before it knew about real sites.
+            if [ -z "$BACK_TO" ] && [[ "$why" == *"list of real sites"* || "$why" == *'"aud" claim'* ]]; then
+              say "Nothing was published, on purpose: the gate doesn't have this project on its list of real sites yet. The site builds."
+              echo "::notice title=Publish::Built, not published: the gate doesn't have this project on its list yet."
+              exit 0
+            fi
+            stop "Nothing was published. $why"
+          fi
+          site="https://$(jq -er .result.subdomain <<< "$first")"
+          before="$(jq -r '.result.canonical_deployment.id // ""' <<< "$first")"
+
+          if [ -n "$BACK_TO" ]; then
+            [ "$BACK_TO" != "$before" ] || stop "Nothing changed: that version is live already."
+            put_back "$BACK_TO" || stop "Nothing changed: Cloudflare didn't go back to $BACK_TO."
+            looks_right "$site" 24 || stop "NOT RIGHT: went back to $BACK_TO, but $wrong. Look at $site now. Before this it was $before."
+            say "$site is back on $BACK_TO. Before this it was $before."
+            exit 0
+          fi
+
+          # A run that was overtaken by another merge, or an old one, holds old code.
+          newest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" || stop "Nothing was published: GitHub doesn't say what main's newest version is."
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            say "Nothing was published, on purpose: this run is from ${GITHUB_SHA::12}, and main is at ${newest::12} by now. That one has its own run. If it didn't work, run this workflow by hand on main."
+            echo "::notice title=Publish::Not published: main has a newer version, with its own run."
+            exit 0
+          fi
+
+          # The very first time, an empty version goes first, so there is always one to go back to.
+          empty=""
+          if [ -z "$before" ]; then
+            mkdir "$RUNNER_TEMP/empty"; echo "Nothing here yet." > "$RUNNER_TEMP/empty/index.html"
+            if [ -d functions ] || [ -e "$OUT/_worker.js" ]; then
+              echo 'export default { fetch: () => new Response("Nothing here yet.", { status: 503 }) };' > "$RUNNER_TEMP/empty/_worker.js"
+            fi
+            publish "$RUNNER_TEMP/empty" "" || stop "Nothing was published: Cloudflare didn't take the empty first version."
+            before="$now" empty=yes
+          fi
+
+          publish "$OUT" "$before" || stop "Not published: Cloudflare didn't take the new version. The earlier one, $before, is still live."
+          own="$(ask "" | jq -er .result.canonical_deployment.url)"
+          # First this version's own address, where no earlier version can answer. Then the real one.
+          if looks_right "$own" 24 && looks_right "$site" 60; then
+            say "Live: $site, from ${GITHUB_SHA::12}. This is version $now."
+            [ -n "$empty" ] || say "To go back, run this workflow by hand with back_to: $before"
+            exit 0
+          fi
+          why="$wrong"
+          [ "$(live)" = "$now" ] || stop "NOT RIGHT: $why. But someone else has published since, so nothing was put back. Look at $site now."
+          put_back "$before" || stop "NOT RIGHT: $why. And $before couldn't be put back. Look at $site now."
+          [ -z "$empty" ] || stop "Not published: $why. It was the first version, so $site is empty again."
+          looks_right "$site" 24 || stop "NOT RIGHT: $why. The earlier version $before is back, but $wrong. Look at $site now."
+          stop "Not published: $why. The earlier version $before is back and works."

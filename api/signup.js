@@ -12,11 +12,23 @@
 const SITE = 'https://www.whale.fyi';
 const BUDDY_NEWSLETTER_ID = '6a9b7545457a8d000154d85b';
 
+// Ghost turns away calls that don't say who they are (406). Vercel says it by itself, Cloudflare doesn't.
+const WHO = { 'User-Agent': 'buddy-site' };
+
+// Only the site's own addresses may sign someone up. The mail goes to real people, so a copy of
+// this code on someone's machine or on a preview stops here. A new address goes on this list;
+// until it does, the publish job's check of /api/signup fails there.
+const OURS = /^(buddy\.whale\.fyi|buddy-site-three\.vercel\.app|([0-9a-f]+\.)?buddy-site\.pages\.dev)$/;
+
 // Must start with a letter or digit, so a stored address can never be read as a
 // spreadsheet formula if this list is ever exported.
 const EMAIL = /^[a-z0-9][^@\s]*@[a-z0-9][^@\s]*\.[a-z]{2,}$/i;
 
 export default async function handler(req, res) {
+  if (!OURS.test(req.headers.host)) {
+    return res.status(503).json({ ok: false, error: 'Signing up only works on buddy.whale.fyi.' });
+  }
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ ok: false, error: 'Use POST.' });
@@ -37,13 +49,13 @@ export default async function handler(req, res) {
   try {
     // Ghost wants a short-lived token with the signup, to make the endpoint
     // costly to abuse. Fetch one per request; they are not reusable for long.
-    const tokenRes = await fetch(`${SITE}/members/api/integrity-token/`);
+    const tokenRes = await fetch(`${SITE}/members/api/integrity-token/`, { headers: WHO });
     if (!tokenRes.ok) throw new Error(`integrity-token ${tokenRes.status}`);
     const integrityToken = (await tokenRes.text()).trim();
 
     const r = await fetch(`${SITE}/members/api/send-magic-link/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...WHO, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email,
         emailType: 'signup',
